@@ -5,7 +5,10 @@ import time
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 from app.paths import data_root, resource_root
-from app.preferences import save_processing_preferences
+from app.preferences import (
+    save_processing_preferences, roi_source_key, load_roi_preferences,
+    save_roi_preferences, clear_roi_preferences,
+)
 from core.competition import CompetitionSession
 from core.fsm import TimerFSM
 from pipeline.capture_worker import CaptureWorker
@@ -44,6 +47,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.competition = CompetitionSession()
         self.saved_rois = None
         self.saved_frame_size = None
+        self.roi_profile_key = None
         self._last_recorded_finish = None
 
         central = QtWidgets.QWidget()
@@ -116,6 +120,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self.process_worker.set_roi(mode, rect)
         self.saved_rois = self.process_worker.rois
         self.saved_frame_size = self.process_worker._frame_size
+        if self.roi_profile_key is not None and self.saved_frame_size is not None:
+            try:
+                save_roi_preferences(self.roi_profile_key, self.saved_rois, self.saved_frame_size)
+                self.statusBar().showMessage("ROI saved · Verify alignment before the next session")
+            except (OSError, ValueError):
+                self.statusBar().showMessage("ROI applied; settings could not be saved")
 
     def on_connect(self) -> None:
         self.on_disconnect()
@@ -138,6 +148,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.capture_worker = CaptureWorker(self.camera, self.shared_state)
         self.process_worker = ProcessWorker(self.shared_state, self.config, self.timer_fsm)
 
+        self.roi_profile_key = roi_source_key(self.config["camera"])
+        profile = load_roi_preferences(self.roi_profile_key)
+        self.saved_rois, self.saved_frame_size = profile if profile else (None, None)
         if self.saved_rois is not None:
             self.process_worker.rois = self.saved_rois
             self.process_worker._frame_size = self.saved_frame_size
@@ -215,16 +228,24 @@ class MainWindow(QtWidgets.QMainWindow):
         self.saved_rois = None
         self.saved_frame_size = None
 
-        # Hot-reload the config so changes to default.yaml apply instantly
+        # Reload only ROI defaults; do not reset camera or processing preferences.
         try:
             from app.config_loader import load_config
-            new_cfg = load_config(resource_root() / "config" / "default.yaml")
-            self.config.update(new_cfg)
-        except Exception:
+            defaults = load_config(resource_root() / "config" / "default.yaml").get("processing", {})
+            for key in ("start_corner", "start_line_thickness_pct", "goal_size_pct", "map_inset_pct"):
+                if key in defaults:
+                    self.config.setdefault("processing", {})[key] = defaults[key]
+        except (OSError, ValueError):
             pass
 
         if self.process_worker:
             self.process_worker.reset_rois()
+        if self.roi_profile_key is not None:
+            try:
+                clear_roi_preferences(self.roi_profile_key)
+                self.statusBar().showMessage("Default ROIs restored · Saved profile cleared")
+            except OSError:
+                self.statusBar().showMessage("Default ROIs restored; saved profile could not be cleared")
 
     def _format_mmss(self, seconds: float) -> str:
         total = int(max(0, seconds))

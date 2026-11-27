@@ -35,7 +35,7 @@ App tự tạo hai vùng so sánh quanh đường xuất phát và một dải n
 | Goal · inner region | Vùng trong của đích |
 | Goal · outer region | Hình chữ nhật bao ngoài vùng đích |
 
-A và B phải tách nhau; hình chữ nhật Goal outer phải chứa Goal inner. Phần **OUT** được tính bằng outer trừ inner. Khi phiên thi đang chạy, app khóa thay đổi ROI và tham số nhận diện. ROI thủ công được giữ khi kết nối lại trong cùng lần mở app với cùng kích thước frame. Khi đổi độ phân giải hoặc khởi động lại app, cần kiểm tra và đặt lại vùng.
+A và B phải tách nhau; hình chữ nhật Goal outer phải chứa Goal inner. Phần **OUT** được tính bằng outer trừ inner. Khi phiên thi đang chạy, app khóa thay đổi ROI và tham số nhận diện. ROI thủ công được tự lưu vào `preferences.json` theo từng nguồn camera/video và khôi phục khi kết nối lại, kể cả sau khi khởi động lại app, nếu kích thước frame khớp. Nếu độ phân giải thay đổi, app dùng ROI mặc định. **Reset ROIs** xóa cấu hình ROI đã lưu của nguồn hiện tại nhưng giữ các tham số lấy mẫu. Luôn kiểm tra vị trí các vùng trước khi thi: nếu camera bị di chuyển hoặc camera USB khác dùng cùng chỉ số, cấu hình cũ có thể không còn đúng.
 
 ## Điều kiện bắt đầu và về đích
 
