@@ -10,6 +10,7 @@ from app.preferences import (
     save_roi_preferences, clear_roi_preferences,
 )
 from core.competition import CompetitionSession
+from core.tournament import TournamentStore
 from core.fsm import TimerFSM
 from pipeline.capture_worker import CaptureWorker
 from pipeline.process_worker import ProcessWorker
@@ -20,6 +21,8 @@ from ui.components.video_panel import VideoPanel
 from ui.components.camera_settings import CameraSettingsDialog
 from ui.components.dashboard import STYLE, AppHeader, ActiveTeam, DashboardBody, DashboardFooter, RunHistory
 from ui.components.detection_settings import DetectionSettingsDialog
+from ui.components.tournament_manager import TournamentManager
+from ui.components.dashboard import button
 from vision.camera.factory import build_camera_source
 from vision.camera.video_file import VideoFileSource
 from vision.overlay import draw_overlay
@@ -45,6 +48,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.process_worker: ProcessWorker | None = None
         self.camera = None
         self.competition = CompetitionSession()
+        self.tournament_store = None
+        self.tournament_manager = None
+        self.managed_selection = None
+        self.managed_session_id = None
+        self._unsaved_runs = []
         self.saved_rois = None
         self.saved_frame_size = None
         self.roi_profile_key = None
@@ -58,6 +66,10 @@ class MainWindow(QtWidgets.QMainWindow):
         layout.setSpacing(0)
         self.header = AppHeader()
         self.club_banner = self.header.logo
+        self.manager_btn = button("Competition")
+        self.manager_btn.setToolTip("Manage competitions, teams, rounds and results")
+        self.header.layout().insertWidget(self.header.layout().count()-1, self.manager_btn)
+        self.manager_btn.clicked.connect(self.open_tournament_manager)
         self.camera_dialog = CameraSettingsDialog(config.get("camera", {}), self)
         self.camera_panel = self.camera_dialog.camera_panel
         self.control_panel = ControlPanel()
@@ -103,6 +115,76 @@ class MainWindow(QtWidgets.QMainWindow):
         self.ui_timer = QtCore.QTimer(self)
         self.ui_timer.timeout.connect(self.on_ui_tick)
         self.ui_timer.start(33)
+
+    def open_tournament_manager(self):
+        try:
+            if self.tournament_store is None:
+                self.tournament_store = TournamentStore(data_root() / "data" / "competition.sqlite3")
+            if self.tournament_manager is None:
+                self.tournament_manager = TournamentManager(self.tournament_store, self)
+                self.tournament_manager.load_team.connect(self.load_managed_team)
+                self.tournament_manager.standalone.connect(self.clear_managed_team)
+            self.tournament_manager._active_session = self.competition.active or bool(self.managed_session_id)
+            self.tournament_manager.refresh_safe()
+            self.tournament_manager.show()
+            self.tournament_manager.raise_()
+            self.tournament_manager.activateWindow()
+        except Exception as exc:
+            self.statusBar().showMessage("Competition database unavailable · " + str(exc))
+
+    def load_managed_team(self, selection):
+        if self.competition.active:
+            return
+        self.managed_selection = dict(selection)
+        self.control_panel.team_name_edit.setText(selection["name"])
+        self.control_panel.team_name_edit.setReadOnly(True)
+        self.control_panel.duration_spin.setValue(selection["duration"])
+        self.control_panel.duration_spin.setReadOnly(True)
+        self.manager_btn.setText("Competition •")
+        self.manager_btn.setToolTip(f'{selection["event"]} / {selection["round"]} / {selection["name"]}')
+        self.statusBar().showMessage("Managed session · " + self.manager_btn.toolTip())
+
+    def clear_managed_team(self):
+        if self.competition.active:
+            return
+        self.managed_selection = None
+        self.control_panel.team_name_edit.setReadOnly(False)
+        self.control_panel.duration_spin.setReadOnly(False)
+        self.manager_btn.setText("Competition")
+        self.manager_btn.setToolTip("Manage competitions, teams, rounds and results")
+        self.statusBar().showMessage("Standalone timer · Results exported as CSV/XLSX")
+
+    def _refresh_manager(self):
+        if self.tournament_manager:
+            self.tournament_manager._active_session = self.competition.active or bool(self.managed_session_id)
+            self.tournament_manager.refresh_safe()
+
+    def _flush_managed_runs(self):
+        if not self._unsaved_runs:
+            return True
+        try:
+            while self._unsaved_runs:
+                self.tournament_store.add_run(*self._unsaved_runs[0])
+                self._unsaved_runs.pop(0)
+            return True
+        except Exception as exc:
+            self.statusBar().showMessage("DATABASE WRITE FAILED · Preserve CSV backup · " + str(exc))
+            return False
+
+    def _end_managed_session(self, interrupted=False):
+        if not self.managed_session_id:
+            self._refresh_manager()
+            return True
+        if not self._flush_managed_runs():
+            return False
+        try:
+            self.tournament_store.end_session(self.managed_session_id, interrupted)
+            self.managed_session_id = None
+            self._refresh_manager()
+            return True
+        except Exception as exc:
+            self.statusBar().showMessage("Database session not closed · " + str(exc))
+            return False
 
     def on_toggle_connection(self):
         if self.camera is None:
@@ -215,9 +297,27 @@ class MainWindow(QtWidgets.QMainWindow):
     def on_start_session(self) -> None:
         if self.competition.active:
             return
+        if self.competition.session_id and not self.competition.export_done:
+            if not self._export_results():
+                return
         team = self.control_panel.team_name_edit.text().strip()
         minutes = int(self.control_panel.duration_spin.value())
+        if self.managed_session_id and not self._end_managed_session(interrupted=True):
+            return
         self.competition.start(team_name=team, duration_minutes=minutes, output_dir=data_root() / "exports")
+        if self.managed_selection:
+            try:
+                self.tournament_store.begin_session(self.competition.session_id,
+                    self.managed_selection["round_id"], self.managed_selection["team_id"], minutes)
+                self.managed_session_id = self.competition.session_id
+            except Exception as exc:
+                self.competition.stop()
+                self.statusBar().showMessage("Cannot start managed session · " + str(exc))
+                return
+        self._refresh_manager()
+        self.history_panel.set_managed(bool(self.managed_session_id))
+        self.status_panel.best_label.setToolTip("Fastest measured run; official rank requires referee review"
+                                              if self.managed_session_id else "Fastest run")
         self.history_panel.sync_runs([])
         self._last_recorded_finish = None
         self.timer_fsm.reset()
@@ -230,8 +330,11 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.competition.active:
             self._record_finished_run()
             self.competition.stop()
-            if not self.competition.export_done:
-                self._export_results()
+        saved = not self.managed_session_id or self._end_managed_session()
+        if self.competition.session_id and not self.competition.export_done:
+            self._export_results()
+        if not saved:
+            self.statusBar().showMessage("Database save failed · Retry save to finish the managed session")
 
     def on_reset_rois(self) -> None:
         if self.competition.active:
@@ -283,13 +386,21 @@ class MainWindow(QtWidgets.QMainWindow):
             except OSError:
                 self.statusBar().showMessage("Applied for this session; settings could not be saved")
 
-    def _export_results(self) -> None:
-        output_path = self.competition.export_excel(data_root() / "exports")
+    def _export_results(self, notify=True) -> bool:
+        try:
+            output_path = self.competition.export_excel(data_root() / "exports")
+        except (OSError, ValueError) as exc:
+            self.statusBar().showMessage("Export failed · close the output file or check storage, then retry · " + str(exc))
+            return False
+        self.statusBar().showMessage("Session results exported")
+        if not notify:
+            return True
         QtWidgets.QMessageBox.information(
             self,
             "Competition ended",
             f"Session results saved:\n{output_path}",
         )
+        return True
 
     def on_ui_tick(self) -> None:
         if self.capture_worker and self.capture_worker.error:
@@ -316,15 +427,22 @@ class MainWindow(QtWidgets.QMainWindow):
         self.control_panel.settings_btn.setEnabled(not self.competition.active)
         self.video_panel.roi_target_combo.setEnabled(not self.competition.active)
         self.video_panel.reset_rois_btn.setEnabled(not self.competition.active)
-        self.control_panel.start_session_btn.setEnabled(not self.competition.active)
-        self.control_panel.stop_session_btn.setEnabled(self.competition.active)
+        self.control_panel.start_session_btn.setEnabled(not self.competition.active and not self.managed_session_id and not (self.competition.session_id and not self.competition.export_done))
+        retry = bool(self.managed_session_id or (self.competition.session_id and not self.competition.export_done))
+        self.control_panel.stop_session_btn.setEnabled(self.competition.active or retry)
+        self.control_panel.stop_session_btn.setText("Retry save" if retry and not self.competition.active else "Stop Session")
         self.control_panel.team_name_edit.setEnabled(not self.competition.active)
         self.control_panel.duration_spin.setEnabled(not self.competition.active)
         with self.shared_state.lock:
             packet = self.shared_state.latest
         connected = packet is not None and time.perf_counter() - packet.capture_ts < 2
         mock = isinstance(self.camera, VideoFileSource)
-        self.header.set_connection(connected, mock)
+        self.header.set_connection(connected, mock, connecting=self.camera is not None and not connected)
+        self.video_panel.set_health(
+            connected, bool(out and out.result.vision_ready),
+            out.result.vision_status if connected and out else "",
+            connecting=self.camera is not None and not connected,
+        )
         source = "Mock video" if mock else self.config.get("camera", {}).get("source_type", "usb").upper()
         measured = out.result.sample_dt_ms if out else 0
         if connected and measured > 0:
@@ -359,13 +477,14 @@ class MainWindow(QtWidgets.QMainWindow):
             self.status_panel.countdown_label.setText(self._format_mmss(remaining))
             if self.competition.is_time_up():
                 self.competition.stop()
-                if not self.competition.export_done:
-                    self._export_results()
+                self.on_stop_session()
         else:
             self.status_panel.countdown_label.setText("00:00")
 
         best = self.competition.best_time_s()
-        self.active_team.team_label.setText(self.competition.team_name or self.control_panel.team_name_edit.text().strip() or "No active team")
+        name = (self.competition.team_name if self.competition.active else
+                self.control_panel.team_name_edit.text().strip() or self.competition.team_name)
+        self.active_team.set_team(name or "No active team")
         self.status_panel.best_label.setText("-" if best is None else f"{best:.3f} s")
         self.status_panel.run_count_label.setText(str(len(self.competition.runs)))
 
@@ -377,14 +496,31 @@ class MainWindow(QtWidgets.QMainWindow):
         key = (snap.start_ts, snap.finish_ts)
         if self.competition.active and snap.state.value == "FINISHED" and key != self._last_recorded_finish:
             self._last_recorded_finish = key
-            self.competition.add_run(snap.elapsed_s)
+            run_no = self.competition.add_run(snap.elapsed_s)
+            if self.managed_session_id:
+                self._unsaved_runs.append((self.managed_session_id, run_no, snap.elapsed_s,
+                                           snap.start_ts, snap.finish_ts))
+                if self._flush_managed_runs():
+                    self._refresh_manager()
+                    self.statusBar().showMessage("Measured run saved · Pending referee review")
             self.history_panel.sync_runs(self.competition.runs)
 
     def closeEvent(self, event) -> None:
         if self.competition.active:
             self._record_finished_run()
             self.competition.stop()
-            if not self.competition.export_done:
-                self.competition.export_excel(data_root() / "exports")
+            self._end_managed_session(interrupted=True)
+        if self.competition.session_id and not self.competition.export_done and not self._export_results(notify=False):
+            QtWidgets.QMessageBox.warning(self, "Export failed", "Results remain in memory. Fix the output location and retry saving before closing.")
+            event.ignore()
+            return
+        if self.managed_session_id and not self._end_managed_session(interrupted=True):
+            QtWidgets.QMessageBox.warning(self, "Database save failed",
+                "Some tournament records could not be saved. Keep the CSV backup in exports; "
+                "retry saving before closing.")
+            event.ignore()
+            return
+        if self.tournament_manager:
+            self.tournament_manager.close()
         self.on_disconnect()
         super().closeEvent(event)

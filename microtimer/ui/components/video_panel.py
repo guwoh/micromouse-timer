@@ -1,6 +1,7 @@
 from PyQt6 import QtCore, QtWidgets
 
-from ui.components.dashboard import Card, button, label
+from ui.components.dashboard import Card, ElidedLabel, button, label
+from ui.theme import MUTED, STATES
 from ui.components.interactive_label import InteractiveLabel
 
 
@@ -18,6 +19,10 @@ class VideoPanel(Card):
         for widget in (self.connect_btn, self.configure_btn, self.reset_rois_btn):
             widget.setParent(self)
         self.preview = InteractiveLabel("Connect a camera or choose a Mock video in Configure", self)
+        self.health = ElidedLabel("No camera connected", self)
+        self.health.setAccessibleName("Vision readiness")
+        self.health.setStyleSheet(f"color: {MUTED}; font-size: 12px; font-weight: bold;")
+        self._health_key = None
         self.help = label("Left-drag: Start line   ·   Right-drag: Goal area", self)
         self.roi_target_combo = QtWidgets.QComboBox(self)
         for text, target in (
@@ -27,6 +32,16 @@ class VideoPanel(Card):
         ):
             self.roi_target_combo.addItem(text, target)
         self.roi_target_combo.currentIndexChanged.connect(self._set_target)
+
+    def set_health(self, connected, ready, detail, connecting=False):
+        text = ("VISION READY" if ready else "CHECK VISION") if connected else ("CONNECTING" if connecting else "NO CAMERA")
+        key = (text, detail)
+        if key == self._health_key:
+            return
+        self._health_key = key
+        self.health.setText(text + (" · " + detail if detail else ""))
+        color = STATES["RUNNING"][1] if connected and ready else STATES["ARMED"][1] if connected or connecting else MUTED
+        self.health.setStyleSheet(f"color: {color}; font-size: 12px; font-weight: bold;")
 
     def _set_target(self):
         self.preview.roi_target = self.roi_target_combo.currentData()
@@ -52,5 +67,6 @@ class VideoPanel(Card):
         self.roi_target_combo.setGeometry(m, toolbar_y, min(286, w - 150), 34)
         self.reset_rois_btn.setGeometry(w - m - 112, toolbar_y, 112, 34)
         preview_y = toolbar_y + 42
-        self.preview.setGeometry(m, preview_y, w - 2 * m, max(120, h - preview_y - 34))
+        self.preview.setGeometry(m, preview_y, w - 2 * m, max(120, h - preview_y - 54))
+        self.health.setGeometry(m + 3, h - 50, w - 2 * m - 6, 22)
         self.help.setGeometry(m + 3, h - 28, w - 2 * m - 6, 22)

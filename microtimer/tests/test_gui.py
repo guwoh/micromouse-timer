@@ -300,7 +300,13 @@ def test_footer_fields_and_connection_button_stay_inside_their_cards(window, qap
         for widget in (window.video_panel.configure_btn, button, window.video_panel.source_combo):
             assert window.video_panel.rect().contains(widget.geometry())
         assert window.dashboard_scroll.horizontalScrollBar().maximum() == 0
-    assert window.dashboard_scroll.verticalScrollBar().maximum() > 0
+    # Native Wayland may constrain or apply resize asynchronously. Verify the
+    # actual viewport instead of assuming resize(*size) was immediately honored.
+    QtTest.QTest.qWait(150)
+    scroll = window.dashboard_scroll
+    assert scroll.verticalScrollBar().maximum() == max(0, window.dashboard.height() - scroll.viewport().height())
+    if scroll.viewport().height() < window.dashboard.minimumHeight():
+        assert scroll.verticalScrollBar().maximum() > 0
 
 
 def test_fast_real_robot_finishes_with_tight_goal_roi_and_clock_stays_stopped(window, qapp):

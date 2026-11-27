@@ -4,27 +4,27 @@ from PyQt6 import QtCore, QtGui, QtWidgets
 from ui.components.club_banner import ClubBanner
 from ui.components.interaction import FeedbackButton
 
-NAVY = "#102b48"
-MUTED = "#657d99"
+from ui.theme import INK as NAVY, MUTED, BACKGROUND, BORDER, PRIMARY, FOCUS, DANGER
+
 
 STYLE = """
-QMainWindow, QScrollArea, QWidget#dashboard { background: #f4f7fc; }
-QWidget { color: #102b48; font-size: 13px; }
-QFrame#card { background: white; border: 1px solid #dce6f2; border-radius: 10px; }
+QMainWindow, QScrollArea, QWidget#dashboard { background: @background; }
+QWidget { color: @ink; font-size: 13px; }
+QFrame#card { background: white; border: 1px solid @border; border-radius: 8px; }
 QLabel { background: transparent; border: none; }
 QLabel#sectionTitle { font-size: 16px; font-weight: bold; }
-QLabel#muted { color: #657d99; font-size: 11px; }
+QLabel#muted { color: @muted; font-size: 12px; }
 QPushButton { min-height: 30px; padding: 3px 12px; background: #edf3fa; border: 1px solid #d3dff0; border-radius: 6px; font-weight: bold; }
 QPushButton:hover { background: #dfeaf7; border-color: #9db7d4; }
 QPushButton:pressed { background: #ccdcee; }
-QPushButton[role="primary"] { background: #132f4e; color: white; border-color: #132f4e; }
+QPushButton[role="primary"] { background: @primary; color: white; border-color: @primary; }
 QPushButton[role="primary"]:hover { background: #21496d; border-color: #386387; }
 QPushButton[role="primary"]:pressed { background: #0a2037; border-color: #41c9b0; }
-QPushButton[role="danger"] { background: #dc273b; color: white; border-color: #dc273b; }
+QPushButton[role="danger"] { background: @danger; color: white; border-color: @danger; }
 QPushButton[role="danger"]:hover { background: #ed3d50; border-color: #ed3d50; }
 QPushButton[role="danger"]:pressed { background: #b71e30; border-color: #9c1b2a; }
-QPushButton:focus { border-color: #209eaa; }
-QLineEdit:focus, QSpinBox:focus, QComboBox:focus { border-color: #209eaa; background: white; }
+QPushButton:focus { border: 2px solid @focus; }
+QLineEdit:focus, QSpinBox:focus, QComboBox:focus { border: 2px solid @focus; background: white; }
 QPushButton:disabled, QPushButton[role="primary"]:disabled, QPushButton[role="danger"]:disabled { color: #96a5b6; background: #f1f4f8; border-color: #e3e9f0; }
 QLineEdit, QSpinBox, QComboBox { min-height: 26px; padding: 3px 8px; border: 1px solid #d4e0ef; border-radius: 6px; background: #fbfcfe; selection-background-color: #c8eee8; selection-color: #102b48; }
 QComboBox QAbstractItemView { background: white; color: #102b48; selection-background-color: #dcf5ef; }
@@ -33,11 +33,13 @@ QHeaderView::section { background: #edf3f9; border: none; border-bottom: 1px sol
 QScrollBar:vertical { background: #f1f5fa; width: 9px; margin: 0; }
 QScrollBar::handle:vertical { background: #c4d1e1; min-height: 24px; border-radius: 4px; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
-QDialog { background: #f4f7fc; }
+QDialog { background: @background; }
 QGroupBox { border: 1px solid #dce6f2; border-radius: 8px; margin-top: 14px; padding: 12px; font-weight: bold; background: white; }
 QGroupBox::title { subcontrol-origin: margin; left: 12px; padding: 0 4px; }
 """
-
+for token, color in (("background", BACKGROUND), ("ink", NAVY), ("muted", MUTED),
+                     ("border", BORDER), ("primary", PRIMARY), ("focus", FOCUS), ("danger", DANGER)):
+    STYLE = STYLE.replace("@" + token, color)
 
 
 def icon(kind, color=NAVY):
@@ -160,14 +162,20 @@ class AppHeader(QtWidgets.QWidget):
         layout.addStretch()
         self.connection = QtWidgets.QLabel("●  Disconnected")
         self.connection.setFixedSize(194, 34)
+        self.connection.setAccessibleName("Camera connection status")
+        self._connection_state = None
         self.connection.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.connection)
         self.set_connection(False)
 
-    def set_connection(self, connected, mock=False):
+    def set_connection(self, connected, mock=False, connecting=False):
+        key = (connected, mock, connecting)
+        if key == self._connection_state:
+            return
+        self._connection_state = key
         text = "Mock video playing" if mock else "Camera connected"
-        self.connection.setText("●  " + (text if connected else "Disconnected"))
-        color = "#35e6bb" if connected else "#b8cbdf"
+        self.connection.setText("●  " + (text if connected else "Connecting…" if connecting else "Disconnected"))
+        color = "#35e6bb" if connected else "#ffdd8a" if connecting else "#b8cbdf"
         self.connection.setStyleSheet(f"color: {color}; border: 1px solid #32616b; border-radius: 7px; font-weight: bold; font-size: 12px;")
 
     def resizeEvent(self, event):
@@ -182,10 +190,10 @@ class ActiveTeam(Card):
         layout.setContentsMargins(16, 12, 16, 12)
         layout.addWidget(label("Active team", title=True))
         row = QtWidgets.QHBoxLayout()
-        avatar = QtWidgets.QLabel("SRC")
-        avatar.setFixedSize(46, 46)
+        self.avatar = avatar = QtWidgets.QLabel("—")
+        avatar.setFixedSize(42, 42)
         avatar.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-        avatar.setStyleSheet("background: #159d9e; color: white; border-radius: 23px; font-weight: bold;")
+        avatar.setStyleSheet("background: #155b70; color: white; border-radius: 21px; font-weight: bold;")
         row.addWidget(avatar)
         row.addSpacing(8)
         self.team_label = ElidedLabel("No active team")
@@ -194,6 +202,14 @@ class ActiveTeam(Card):
         self.team_label.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Preferred)
         row.addWidget(self.team_label, 1)
         layout.addLayout(row)
+
+    def set_team(self, name):
+        if name == self.team_label.text():
+            return
+        self.team_label.setText(name)
+        parts = name.split()
+        initials = ("".join(part[0] for part in parts[:2]) if len(parts) > 1 else name[:3]).upper()
+        self.avatar.setText(initials if name != "No active team" else "—")
 
 
 class RunHistory(Card):
@@ -219,7 +235,15 @@ class RunHistory(Card):
         self.table.setSizeAdjustPolicy(QtWidgets.QAbstractScrollArea.SizeAdjustPolicy.AdjustIgnored)
         layout.addWidget(self.table)
         self._runs = None
+        self._managed = False
         self.sync_runs([])
+
+    def set_managed(self, managed):
+        if self._managed != managed:
+            self._managed = managed
+            current = self._runs or ()
+            self._runs = None
+            self.sync_runs(current)
 
     def sync_runs(self, runs):
         values = tuple(runs)
@@ -230,7 +254,8 @@ class RunHistory(Card):
         best = min(values) if values else None
         for index, seconds in enumerate(values):
             is_best = seconds == best
-            for column, value in enumerate((f"{index + 1:02d}", f"{seconds:.3f} s", "★  Best" if is_best else "✓  Valid")):
+            status = ("Fastest measured" if is_best else "Measured") if self._managed else ("★  Best" if is_best else "✓  Valid")
+            for column, value in enumerate((f"{index + 1:02d}", f"{seconds:.3f} s", status)):
                 item = QtWidgets.QTableWidgetItem(value)
                 item.setTextAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
                 if is_best:
@@ -246,19 +271,19 @@ class DashboardBody(QtWidgets.QWidget):
     def __init__(self, video, history, team, timing, setup):
         super().__init__()
         self.setObjectName("dashboard")
-        self.setMinimumSize(751, 760)
+        self.setMinimumSize(751, 700)
         self.video, self.history, self.team, self.timing, self.setup = video, history, team, timing, setup
         for widget in (video, history, team, timing, setup):
             widget.setParent(self)
 
     def resizeEvent(self, event):
         # Text, history rows and frame dimensions cannot negotiate this geometry.
-        gap, margin = 16, 16
+        gap, margin = 12, 12
         width, height = self.width() - 2 * margin, self.height() - 2 * margin
         right = min(490, max(306, round((width - gap) * .315)))
         left = width - gap - right
         x = margin + left + gap
-        history_height, setup_height, team_height = 176, 244, 108
+        history_height, setup_height, team_height = 160, 236, 96
         self.video.setGeometry(margin, margin, left, height - history_height - gap)
         self.history.setGeometry(margin, margin + height - history_height, left, history_height)
         self.team.setGeometry(x, margin, right, team_height)
@@ -281,7 +306,7 @@ class DashboardFooter(QtWidgets.QWidget):
         self.rois.setSizePolicy(QtWidgets.QSizePolicy.Policy.Fixed, QtWidgets.QSizePolicy.Policy.Preferred)
         layout.addWidget(self.rois)
         self.note = ElidedLabel("Ready · Select a camera or Mock video")
-        self.note.setStyleSheet("color: #657d99; font-size: 11px; border: none;")
+        self.note.setStyleSheet(f"color: {MUTED}; font-size: 12px; border: none;")
         self.note.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Preferred)
         layout.addWidget(self.note, 1)
         self.sampling = label("No source")

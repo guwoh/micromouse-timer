@@ -91,6 +91,7 @@ class CompetitionSession:
         ws = wb.active
         ws.title = "CompetitionResult"
         ws.append(["Team Name", self.team_name])
+        ws["B1"].data_type = "s"
         ws.append(["Duration (minutes)", self.duration_minutes])
         ws.append(["Session Start", self.started_at_iso or ""])
         ws.append(["Total Runs", len(self.runs)])

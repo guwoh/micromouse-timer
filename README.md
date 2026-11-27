@@ -127,6 +127,13 @@ Xem [cách build tại máy và cài đặt](docs/packaging.md). App đã đóng
 Phần mã và tài liệu mà guwoh có quyền cấp phép được phát hành theo [MIT License](LICENSE).
 Dự án phát triển từ repo Camera-Micromouse của Vumits; quyền cấp phép đối với mã kế thừa chưa được xác nhận. Logo, video ghi hình và các thư viện bên thứ ba không tự động thuộc MIT. Xem [NOTICE](NOTICE.md) trước khi phân phối lại toàn bộ mã hoặc installer.
 
+## Competition Manager
+
+Mở **Competition** để tạo giải/vòng thi, nhập đội từ Excel, sắp xếp hàng đợi,
+chuyển đội sang timer, duyệt kết quả và xuất bảng xếp hạng. Dữ liệu SQLite
+nằm trong thư mục dữ liệu local, không đưa lên Git. Xem [hướng dẫn quản lý giải](docs/competition.md).
+Chế độ standalone vẫn hoạt động như trước.
+
 ## Giới hạn đo
 
 Camera và ánh sáng cần ổn định. Bù rung chỉ xử lý chuyển động nhỏ; nếu căn chỉnh không đáng tin, app chặn tín hiệu đo mới và báo trạng thái. Tay hoặc vật thể khác đi qua ROI vẫn có thể giống robot. Độ phân giải thời gian phụ thuộc tốc độ camera, nhịp phân tích và độ trễ nhận hình; timestamp sử dụng thời điểm frame tới máy, không phải thời điểm phơi sáng phần cứng.
