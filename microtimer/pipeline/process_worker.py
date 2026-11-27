@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import logging
 import threading
-import time
 from dataclasses import dataclass
 
 import numpy as np
@@ -117,18 +116,24 @@ class ProcessWorker:
 
     def stop(self) -> None:
         self.stop_event.set()
+        with self.shared_state.changed:
+            self.shared_state.changed.notify_all()
         if self.thread:
             self.thread.join(timeout=1.0)
 
     def _run(self) -> None:
         while not self.stop_event.is_set():
-            with self.shared_state.lock:
+            with self.shared_state.changed:
+                self.shared_state.changed.wait_for(
+                    lambda: self.stop_event.is_set() or (
+                        self.shared_state.latest is not None and
+                        self.shared_state.latest.frame_index != self._last_frame_index
+                    ), timeout=0.05,
+                )
                 packet = self.shared_state.latest
-            if packet is None:
-                time.sleep(0.005)
-                continue
-            if packet.frame_index == self._last_frame_index:
-                time.sleep(0.002)
+            if self.stop_event.is_set():
+                break
+            if packet is None or packet.frame_index == self._last_frame_index:
                 continue
             self._last_frame_index = packet.frame_index
             if self._last_sample_ts is not None and 0 <= packet.capture_ts - self._last_sample_ts < self.sample_interval_ms / 1000:
@@ -166,6 +171,8 @@ class ProcessWorker:
                     result.start_outside_ratio = self.detector.start_zone.outside_ratio
                     result.goal_outside_ratio = self.detector.goal_zone.outside_ratio
                     result.goal_status = self.detector.goal_zone.status if self.detector.ready else self.detector.message
+                if self.stop_event.is_set():
+                    break
                 if start_crossed:
                     self.timer_fsm.on_start_trigger(self.detector.start_event_ts)
                 if in_goal:

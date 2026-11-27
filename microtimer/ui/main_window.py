@@ -49,6 +49,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.saved_frame_size = None
         self.roi_profile_key = None
         self._last_recorded_finish = None
+        self._rendered_source = None
+        self._rendered_stamp = None
 
         central = QtWidgets.QWidget()
         layout = QtWidgets.QVBoxLayout(central)
@@ -140,6 +142,9 @@ class MainWindow(QtWidgets.QMainWindow):
         elif source_type == "usb":
             self.config["camera"]["usb_index"] = int(text) if text.isdigit() else 0
 
+        # A previous backend may still be returning from a blocked read.
+        # Never share its frame buffer with the next connection.
+        self.shared_state = SharedFrameState()
         self.camera = build_camera_source(self.config)
         if isinstance(self.camera, VideoFileSource) and not self.camera.open():
             self.statusBar().showMessage(f"Cannot open video: {self.camera.path}")
@@ -169,12 +174,20 @@ class MainWindow(QtWidgets.QMainWindow):
             self.capture_worker.stop()
         if self.process_worker:
             self.process_worker.stop()
-        if self.camera:
+        # The capture thread owns the camera while alive; avoid releasing it
+        # concurrently with a blocking read/open.
+        if self.camera and (not self.capture_worker or not self.capture_worker.thread
+                            or not self.capture_worker.thread.is_alive()):
             self.camera.release()
         self.capture_worker = self.process_worker = self.camera = None
+        self._record_finished_run()
+        # A run interrupted by loss of its timing source is not a valid result.
+        if self.timer_fsm.tick().state.value in ("ARMED", "RUNNING"):
+            self.timer_fsm.reset()
         with self.shared_state.lock:
             self.shared_state.latest = None
         self.preview_label.clear_frame()
+        self._rendered_source = self._rendered_stamp = None
         self.camera_panel.disconnect_btn.setEnabled(False)
         self.video_panel.connect_btn.setText("Connect")
         self.header.set_connection(False)
@@ -279,6 +292,10 @@ class MainWindow(QtWidgets.QMainWindow):
         )
 
     def on_ui_tick(self) -> None:
+        if self.capture_worker and self.capture_worker.error:
+            error = self.capture_worker.error
+            self.on_disconnect()
+            self.statusBar().showMessage(error)
         out = self.process_worker.latest_output if self.process_worker else None
         if out is not None:
             self.camera_dialog.vision_label.setText(out.result.vision_status)
@@ -321,15 +338,19 @@ class MainWindow(QtWidgets.QMainWindow):
         self.footer.rois.setText("✓ Start line set   ·   ✓ Goal area set" if rois is not None else "○ Start line   ·   ○ Goal area")
         snap = self.timer_fsm.tick()
 
-        frame_to_show = None
-        if out is not None and out.overlay_frame is not None:
-            frame_to_show = draw_overlay(out.overlay_frame, out.result, snap.state, snap.elapsed_s)
+        # Detection remains full-rate even when the preview is minimized.
+        # Do not copy and convert an unchanged image just to repaint it.
+        if self.isMinimized():
+            self._rendered_source = self._rendered_stamp = None
         else:
-            with self.shared_state.lock:
-                if self.shared_state.latest is not None:
-                    frame_to_show = self.shared_state.latest.frame
-        if frame_to_show is not None:
-            self.preview_label.set_frame(frame_to_show)
+            has_overlay = out is not None and out.overlay_frame is not None
+            source = out if has_overlay else packet
+            stamp = (snap.state, f"{snap.elapsed_s:.3f}") if has_overlay else None
+            if source is not None and (source is not self._rendered_source or stamp != self._rendered_stamp):
+                frame_to_show = (draw_overlay(out.overlay_frame, out.result, snap.state, snap.elapsed_s)
+                                 if has_overlay else packet.frame)
+                self.preview_label.set_frame(frame_to_show)
+                self._rendered_source, self._rendered_stamp = source, stamp
 
         self._record_finished_run(snap)
 

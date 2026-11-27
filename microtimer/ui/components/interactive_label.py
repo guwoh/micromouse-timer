@@ -26,11 +26,11 @@ class InteractiveLabel(QtWidgets.QWidget):
         return QtCore.QSize(640, 480)
 
     def set_frame(self, frame: np.ndarray) -> None:
-        rgb = np.ascontiguousarray(frame[:, :, ::-1])
-        self.orig_h, self.orig_w = rgb.shape[:2]
+        bgr = np.ascontiguousarray(frame)
+        self.orig_h, self.orig_w = bgr.shape[:2]
         self._image = QtGui.QImage(
-            rgb.data, self.orig_w, self.orig_h, rgb.strides[0],
-            QtGui.QImage.Format.Format_RGB888,
+            bgr.data, self.orig_w, self.orig_h, bgr.strides[0],
+            QtGui.QImage.Format.Format_BGR888,
         ).copy()
         self.update()
 

@@ -105,6 +105,8 @@ class AnimatedDialog(QtWidgets.QDialog):
         super().__init__(parent)
         self._backdrop = None
         self._pending_result = None
+        self._result_emitted = True
+        self._host = None
         self._opacity = QtWidgets.QGraphicsOpacityEffect(self)
         self._opacity.setOpacity(1)
         self._opacity.setEnabled(False)
@@ -116,18 +118,19 @@ class AnimatedDialog(QtWidgets.QDialog):
             self._host.installEventFilter(self)
 
     def eventFilter(self, watched, event):
-        if watched is self._host and event.type() in (QtCore.QEvent.Type.Hide, QtCore.QEvent.Type.Close):
-            if self.isVisible():
+        if watched is getattr(self, "_host", None) and event.type() in (QtCore.QEvent.Type.Hide, QtCore.QEvent.Type.Close):
+            if self.isVisible() and not self._result_emitted:
                 self._fade.stop()
                 self._pending_result = None
                 self._remove_backdrop()
                 # Exit any nested exec() immediately when the app is closing.
-                super().done(int(QtWidgets.QDialog.DialogCode.Rejected))
+                self._complete(int(QtWidgets.QDialog.DialogCode.Rejected))
         return super().eventFilter(watched, event)
 
     def showEvent(self, event):
         self._fade.stop()
         self._pending_result = None
+        self._result_emitted = False
         self.setEnabled(True)
         super().showEvent(event)
         for button in self.findChildren(QtWidgets.QPushButton):
@@ -152,8 +155,10 @@ class AnimatedDialog(QtWidgets.QDialog):
         self._fade.start()
 
     def done(self, result):
+        if self._result_emitted:
+            return
         if not self.isVisible():
-            super().done(result)
+            self._complete(result)
             return
         if self._pending_result is not None:
             return
@@ -171,6 +176,12 @@ class AnimatedDialog(QtWidgets.QDialog):
         result = self._pending_result
         self._pending_result = None
         self._remove_backdrop()
+        self._complete(result)
+
+    def _complete(self, result):
+        if self._result_emitted:
+            return
+        self._result_emitted = True
         super().done(result)
 
     def _remove_backdrop(self):

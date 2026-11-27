@@ -13,6 +13,8 @@ def run_qt_app(config: dict) -> int:
         QtCore.Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
     )
     app = QtWidgets.QApplication(sys.argv)
+    app.setApplicationName("Micromouse Timer")
+    app.setDesktopFileName("micromouse-timer")
     win = MainWindow(config)
     win.showMaximized()
     return app.exec()

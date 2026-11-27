@@ -37,6 +37,8 @@ class MotionCompensator:
         small = cv2.resize(gray, (small_w, small_h), interpolation=cv2.INTER_AREA)
         if self.reference is None or self.reference.shape != gray.shape:
             self.reference = gray.copy()
+            self.reference_samples = self.reference[::6, ::6].astype(np.int16)
+            self.small_reference_float = small.astype(np.float32)
             self.small_reference = small
             self.window = cv2.createHanningWindow((small_w, small_h), cv2.CV_32F)
             self.scale = np.array([small_w / width, small_h / height], dtype=np.float64)
@@ -83,7 +85,7 @@ class MotionCompensator:
         # Repeated maze walls can make optical flow slip by one cell. A global
         # frequency-based estimate must agree before measurement is allowed.
         phase_shift, response = cv2.phaseCorrelate(
-            self.small_reference.astype(np.float32), small.astype(np.float32), self.window,
+            self.small_reference_float.copy(), small.astype(np.float32), self.window,
         )
         phase_shift = np.array(phase_shift) / self.scale
         if response > 0.25 and np.linalg.norm(phase_shift - displacement) > 3.0:
@@ -99,12 +101,14 @@ class MotionCompensator:
         )
         # Normalize common brightness drift using pixels outside the measurement zones.
         samples = aligned[::6, ::6].astype(np.int16)
-        reference_samples = self.reference[::6, ::6].astype(np.int16)
+        reference_samples = self.reference_samples
         background = self.background_mask
         if not np.any(background):
             return Alignment(gray, transform, False, "Leave background outside ROIs", shift)
         offset = float(np.median((samples - reference_samples)[background]))
-        normalized = np.clip(aligned.astype(np.float32) - offset, 0, 255).astype(np.uint8)
+        # A 256-entry lookup table avoids two full-frame float allocations.
+        lut = np.clip(np.arange(256, dtype=np.float32) - offset, 0, 255).astype(np.uint8)
+        normalized = cv2.LUT(aligned, lut)
         change = np.abs(normalized[::6, ::6].astype(np.int16) - reference_samples)
         if np.mean(change[background] > 28) > 0.22:
             return Alignment(normalized, transform, False, "Scene changed — check camera and lighting", shift)

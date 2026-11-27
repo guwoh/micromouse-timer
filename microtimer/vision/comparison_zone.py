@@ -60,7 +60,11 @@ class ComparisonZone:
         self.inner_mask[iy - y:iy - y + ih, ix - x:ix - x + iw] = 1
         self.outer_mask[oy - y:oy - y + oh, ox - x:ox - x + ow] = 1
         self.outer_mask[self.inner_mask != 0] = 0
+        self.inner_pixels = max(1, cv2.countNonZero(self.inner_mask))
+        self.outer_pixels = max(1, cv2.countNonZero(self.outer_mask))
         self.valid = bool(np.any(self.inner_mask) and np.any(self.outer_mask))
+        self.flow_mask = self.outer_mask * 255
+        self.morph_kernel = np.ones((3, 3), np.uint8)
         self.threshold = threshold
         self.hold_s = hold_ms / 1000.0
         self.outside_threshold = outside_threshold
@@ -90,7 +94,7 @@ class ComparisonZone:
     def _incoming_flow(self, previous, current):
         points = cv2.goodFeaturesToTrack(
             previous, maxCorners=80, qualityLevel=0.01, minDistance=2,
-            mask=self.outer_mask * 255,
+            mask=self.flow_mask,
         )
         if points is None or len(points) < 2:
             return False
@@ -133,18 +137,19 @@ class ComparisonZone:
             return False
         patch = cv2.GaussianBlur(gray[y:y + h, x:x + w], (3, 3), 0)
         previous, previous_timestamp = self.previous_patch, self.previous_timestamp
-        self.previous_patch, self.previous_timestamp = patch.copy(), timestamp_s
+        self.previous_patch, self.previous_timestamp = patch, timestamp_s
         mask = self.subtractor.apply(patch, learningRate=0.1 if warming_up else 0.002)
-        mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+        mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, self.morph_kernel)
         # Drop tiny speckles and long, thin wall edges left by imperfect alignment.
         count, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
-        clean = np.zeros_like(mask)
+        keep = np.zeros(count, np.uint8)
         for label in range(1, count):
             bx, by, bw, bh, area = stats[label]
             if area >= 8 and min(bw, bh) >= 2 and max(bw, bh) / min(bw, bh) <= 12:
-                clean[labels == label] = 1
-        self.inside_ratio = float(np.sum(clean * self.inner_mask)) / max(1, int(np.sum(self.inner_mask)))
-        self.outside_ratio = float(np.sum(clean * self.outer_mask)) / max(1, int(np.sum(self.outer_mask)))
+                keep[label] = 1
+        clean = keep[labels]
+        self.inside_ratio = cv2.countNonZero(cv2.bitwise_and(clean, self.inner_mask)) / self.inner_pixels
+        self.outside_ratio = cv2.countNonZero(cv2.bitwise_and(clean, self.outer_mask)) / self.outer_pixels
         if warming_up or not active:
             self.clear_gate()
             self.status = "Calibrating" if warming_up else "Inactive"

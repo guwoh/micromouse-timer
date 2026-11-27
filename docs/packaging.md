@@ -8,6 +8,20 @@ Cấu hình build hỗ trợ Windows x64 và Linux x64. Bản Linux 1.2.2 đã �
 
 Bản đóng gói chứa Python và các gói Python cần cho app. Máy dùng app không cần cài riêng Python hay Conda, nhưng vẫn cần driver camera, hệ điều hành và thư viện hệ thống tương thích. Mỗi hệ điều hành cần một bản build riêng.
 
+## Cài từ source (không cần build)
+
+Từ root repo, chạy `python3 setup_app.py` (Ubuntu) hoặc `py -3 setup_app.py` (Windows). Windows cũng có thể nhấp đúp `setup_windows.cmd`. Script tạo `.venv` tại root, cài dependencies và tạo launcher trỏ đến source hiện tại. Không cần quyền admin, trừ cài thư viện hệ thống trên Ubuntu. Mở app từ menu Ubuntu hoặc Start Menu/Desktop Windows.
+
+- `--dev`: cài thêm thư viện kiểm thử.
+- `--shortcut-only`: tạo lại shortcut từ môi trường đã có.
+- `--no-shortcut`: chỉ cài môi trường, thích hợp cho CI.
+- Khi cập nhật code, chạy lại script nếu dependencies đổi. Nếu di chuyển repo, tạo lại `.venv` tại vị trí mới rồi chạy setup để cập nhật shortcut.
+- Gỡ launcher: xóa `micromouse-timer.desktop` trong `~/.local/share/applications/` (hoặc XDG_DATA_HOME tương ứng) trên Ubuntu, hoặc các shortcut Micromouse Timer trong Start Menu và Desktop trên Windows. Có thể xóa riêng `.venv` nếu không còn dùng; giữ `microtimer/exports` và `preferences.json` nếu muốn giữ dữ liệu.
+
+## Giấy phép khi phân phối
+
+Xem [LICENSE](../LICENSE) và [NOTICE](../NOTICE.md). Việc cấp MIT cho phần mã thuộc quyền của tác giả không thay thế điều kiện giấy phép của mã kế thừa, PyQt6 và các tài nguyên bên thứ ba. Xác nhận các quyền này trước khi phân phối installer công khai.
+
 ## Build bằng GitHub Actions
 
 1. Mở **Actions → Build desktop app → Run workflow**.

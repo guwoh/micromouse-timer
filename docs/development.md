@@ -47,6 +47,8 @@ python -m app.main
 | `ui/` | Dashboard PyQt6, hiển thị frame, vẽ ROI và hộp thoại |
 | `assets/branding/`, `assets/icons/` | Tài nguyên giao diện dùng chung cho source và installer |
 
+Điểm chạy `app.main` giới hạn OpenCV ở 2 luồng xử lý để giảm tải CPU khi chạy liên tục. Giới hạn này không thay đổi FPS camera hay chu kỳ lấy mẫu yêu cầu; tốc độ thực tế vẫn cần theo dõi trên từng máy.
+
 CaptureWorker công bố frame mới nhất có timestamp và chỉ số frame. ProcessWorker kiểm tra giãn cách lấy mẫu, căn chỉnh ảnh và chạy bộ nhận diện theo trạng thái FSM. UI đọc snapshot để hiển thị và ghi kết quả, không dùng trạng thái đang bị thay đổi giữa chừng bởi luồng xử lý.
 
 Vùng video được cấp kích thước từ vùng cửa sổ, độc lập với size hint của ảnh và nội dung nhãn. Hiệu ứng tương tác chỉ vẽ trên nút, dialog và lớp nền tối; không chụp hoặc áp hiệu ứng lên widget video.

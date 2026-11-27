@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import cv2
+
 from app.config_loader import load_config
 from app.paths import data_root, resource_root
 from app.preferences import load_processing_preferences
@@ -12,6 +14,9 @@ def main() -> int:
     cfg_path = resource_root() / "config" / "default.yaml"
     config = load_config(cfg_path)
     config.setdefault("processing", {}).update(load_processing_preferences())
+    # Avoid oversubscribing CPU cores during continuous video analysis.
+    # This limits OpenCV worker parallelism, not the capture or sampling rate.
+    cv2.setNumThreads(2)
     return run_qt_app(config)
 
 

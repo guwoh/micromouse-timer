@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import sys
+
 import cv2
 import numpy as np
 
@@ -15,10 +17,19 @@ class UsbCameraSource(CameraSource):
         self.cap: cv2.VideoCapture | None = None
 
     def open(self) -> bool:
-        backends = [cv2.CAP_DSHOW, cv2.CAP_MSMF, cv2.CAP_ANY]
-        for backend in backends:
+        if sys.platform.startswith("linux"):
+            # V4L2 cameras often support higher FPS with compressed MJPEG.
+            attempts = [(cv2.CAP_V4L2, "MJPG"), (cv2.CAP_V4L2, None), (cv2.CAP_ANY, None)]
+        elif sys.platform == "win32":
+            attempts = [(cv2.CAP_DSHOW, None), (cv2.CAP_MSMF, None), (cv2.CAP_ANY, None)]
+        else:
+            attempts = [(cv2.CAP_ANY, None)]
+        for backend, codec in attempts:
             cap = cv2.VideoCapture(self.index, backend)
             if not cap.isOpened():
+                cap.release()
+                continue
+            if codec and not cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*codec)):
                 cap.release()
                 continue
             cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.width)

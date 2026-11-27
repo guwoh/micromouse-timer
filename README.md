@@ -30,23 +30,32 @@
 
 ## Chạy nhanh
 
-Yêu cầu Python **3.11 trở lên** và môi trường desktop. Repo có sẵn hai video mẫu để thử khi chưa có camera.
+Yêu cầu Python **3.11 trở lên**, Git (hoặc tải ZIP), desktop và Internet để cài thư viện lần đầu. Không cần Conda. Repo có sẵn hai video mẫu.
+
+**Ubuntu 24.04:**
 
 ```bash
+sudo apt install python3 python3-venv libegl1 libopengl0 libgl1 libxcb-cursor0
 git clone https://github.com/guwoh/micromouse-timer.git
 cd micromouse-timer
-python -m venv .venv
+python3 setup_app.py
 ```
 
-Kích hoạt môi trường bằng `source .venv/bin/activate` trên Linux hoặc `.venv\Scripts\Activate.ps1` trên Windows PowerShell, sau đó:
+Mở **Micromouse Timer** từ menu ứng dụng (phím Super). Script tạo `.venv`, cài thư viện và đăng ký shortcut có icon.
 
-```bash
-python -m pip install -r microtimer/requirements.txt
-cd microtimer
-python -m app.main
+**Windows 10/11:**
+
+Cài Python 3.11+ (chọn Add Python to PATH) và Git, sau đó:
+
+```powershell
+git clone https://github.com/guwoh/micromouse-timer.git
+cd micromouse-timer
+py -3 setup_app.py
 ```
 
-Nếu dùng Conda, xem [hướng dẫn môi trường phát triển](docs/development.md).
+Hoặc nhấp đúp `setup_windows.cmd` trong thư mục đã giải nén/clone. Shortcut được tạo trong Start Menu và Desktop, không cần terminal để mở app.
+
+**Cập nhật:** chạy lại `setup_app.py` sau khi pull code. Dùng `--shortcut-only` để tạo lại shortcut từ môi trường hiện có, `--dev` để cài thêm pytest hoặc `--no-shortcut` để chỉ tạo môi trường. Khi di chuyển repo, cần tạo lại môi trường ảo và shortcut. Xem [hướng dẫn cài đặt](docs/packaging.md) và [phát triển](docs/development.md).
 
 ## Thử một phiên
 
@@ -80,6 +89,8 @@ Thay đổi riêng trong Goal chưa đủ để kết luận robot đã về đ�
 │   ├── tests/                 # Kiểm thử xử lý ảnh và GUI
 │   ├── packaging/             # PyInstaller, Inno Setup và gói Debian
 │   └── requirements*.txt      # Phụ thuộc chạy app, phát triển và build
+├── setup_app.py               # Cài môi trường và shortcut đa nền tảng
+├── setup_windows.cmd          # Cài bằng nhấp đúp trên Windows
 ├── .gitignore
 ├── pytest.ini
 └── README.md
@@ -110,6 +121,11 @@ python -m pytest -q
 Workflow **Tests** kiểm tra mã khi push hoặc mở pull request. Workflow **Build desktop app** chạy thủ công trong GitHub Actions để tạo bộ cài Windows và Linux; tải file ở phần **Artifacts** của lần chạy. Installer không được lưu trong Git và repo chưa cung cấp trang GitHub Releases.
 
 Xem [cách build tại máy và cài đặt](docs/packaging.md). App đã đóng gói có Python và các thư viện Python cần thiết; máy đích vẫn cần hệ điều hành, driver camera và thư viện hệ thống tương thích.
+
+## Giấy phép và ghi công
+
+Phần mã và tài liệu mà guwoh có quyền cấp phép được phát hành theo [MIT License](LICENSE).
+Dự án phát triển từ repo Camera-Micromouse của Vumits; quyền cấp phép đối với mã kế thừa chưa được xác nhận. Logo, video ghi hình và các thư viện bên thứ ba không tự động thuộc MIT. Xem [NOTICE](NOTICE.md) trước khi phân phối lại toàn bộ mã hoặc installer.
 
 ## Giới hạn đo
 

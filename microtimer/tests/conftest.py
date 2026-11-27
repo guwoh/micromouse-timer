@@ -6,7 +6,7 @@ import sys
 os.environ.setdefault("QT_QPA_PLATFORM", "windows" if sys.platform == "win32" else "offscreen")
 
 import pytest
-from PyQt6 import QtWidgets
+from PyQt6 import QtWidgets, QtTest
 
 
 @pytest.fixture(scope="session")
@@ -26,6 +26,11 @@ def window(qapp, monkeypatch, tmp_path):
     win = MainWindow(load_config(resource_root() / "config" / "default.yaml"))
     win.show()
     qapp.processEvents()
+    # On Wayland the compositor may configure the initial size asynchronously.
+    # Measure layout only once the real window has been exposed and settled.
+    if qapp.platformName() == "wayland":
+        QtTest.QTest.qWaitForWindowExposed(win, 2000)
+        QtTest.QTest.qWait(300)
     yield win
     win.close()
     qapp.processEvents()

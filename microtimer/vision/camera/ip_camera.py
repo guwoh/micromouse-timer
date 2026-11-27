@@ -19,10 +19,19 @@ class IpCameraSource(CameraSource):
         self._last_read_s = 0.0
 
     def open(self) -> bool:
-        self.cap = cv2.VideoCapture(self.url)
+        self.release()
+        url_str = str(self.url).lower()
+        self._is_local_file = not url_str.startswith(('http://', 'https://', 'rtsp://', 'rtmp://', 'tcp://', 'udp://'))
+        if self._is_local_file:
+            self.cap = cv2.VideoCapture(self.url)
+        else:
+            # FFmpeg accepts these open-only parameters; avoid indefinite
+            # blocking on an unreachable stream or a stalled network read.
+            self.cap = cv2.VideoCapture(self.url, cv2.CAP_FFMPEG, [
+                cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 3000,
+                cv2.CAP_PROP_READ_TIMEOUT_MSEC, 2000,
+            ])
         if self.cap.isOpened():
-            url_str = str(self.url).lower()
-            self._is_local_file = not url_str.startswith(('http://', 'https://', 'rtsp://', 'rtmp://', 'tcp://', 'udp://'))
             if self._is_local_file:
                 fps = self.cap.get(cv2.CAP_PROP_FPS)
                 if fps > 0 and fps < 240:
@@ -47,6 +56,8 @@ class IpCameraSource(CameraSource):
 
         ok, frame = self.cap.read()
         if not ok:
+            if not self._is_local_file:
+                self.release()
             return False, None
         return True, frame
 
